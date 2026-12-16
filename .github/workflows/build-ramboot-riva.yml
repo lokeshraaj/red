@@ -1,0 +1,39 @@
+name: Build RAM-Only Native Alpine Boot Image (riva)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/build-ramboot-cloud.sh'
+      - '.github/workflows/build-ramboot-riva.yml'
+
+jobs:
+  build-ramboot-riva:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check runner disk space
+        run: df -h
+
+      - name: Set up QEMU arm64 binfmt_misc
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git python3-pip kpartx util-linux cpio gzip rsync file openssl ca-certificates curl
+
+      - name: Build & verify RAM-only alpine-ramboot.img
+        run: bash scripts/build-ramboot-cloud.sh
+
+      - name: Upload RAM-only Alpine boot image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: riva-alpine-ramboot
+          path: out/ramboot-riva/
+          retention-days: 14
