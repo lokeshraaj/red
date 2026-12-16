@@ -322,9 +322,14 @@ sudo chmod 0755 "$ROOTFS_STAGE/init"
 sudo chroot "$ROOTFS_STAGE" /bin/sh -n /init
 sudo chroot "$ROOTFS_STAGE" /bin/sh -n /usr/bin/ramboot-usb-net
 
-# Strip host-emulation QEMU binary & docs/man/locales to keep CPIO 100% ARM64 ELF and tiny
-sudo rm -f "$ROOTFS_STAGE"/usr/bin/qemu-* "$ROOTFS_STAGE"/bin/qemu-* 2>/dev/null || true
-sudo rm -rf "$ROOTFS_STAGE/usr/share/man" "$ROOTFS_STAGE/usr/share/doc" "$ROOTFS_STAGE/usr/share/info"
+# Strip host-emulation QEMU binary, massive udev hwdb (>22MB), unused filesystems & docs to shrink ramdisk safely <24MB
+sudo rm -f "$ROOTFS_STAGE"/usr/bin/qemu-* "$ROOTFS_STAGE"/bin/qemu-* "$ROOTFS_STAGE/usr/bin/eapol_test" 2>/dev/null || true
+sudo rm -rf "$ROOTFS_STAGE/etc/udev/hwdb.bin" "$ROOTFS_STAGE/usr/lib/udev/hwdb.d" \
+  "$ROOTFS_STAGE/usr/share/man" "$ROOTFS_STAGE/usr/share/doc" "$ROOTFS_STAGE/usr/share/info" \
+  "$ROOTFS_STAGE/usr/lib/firmware/qcom/apq8016" \
+  "$ROOTFS_STAGE"/usr/lib/modules/*/kernel/fs/xfs \
+  "$ROOTFS_STAGE"/usr/lib/modules/*/kernel/fs/btrfs \
+  "$ROOTFS_STAGE"/usr/lib/modules/*/kernel/fs/smb 2>/dev/null || true
 
 UNCOMPRESSED_ROOTFS_KB=$(sudo du -sk "$ROOTFS_STAGE" | awk '{print $1}')
 echo "Uncompressed Alpine rootfs size: ${UNCOMPRESSED_ROOTFS_KB} KiB"
@@ -352,7 +357,7 @@ fi
 cp "$DTB" "$OUT_DIR/msm8917-xiaomi-riva.dtb"
 cat "$OUT_DIR/Image.gz" "$OUT_DIR/msm8917-xiaomi-riva.dtb" > "$OUT_DIR/Image.gz-dtb"
 
-CMDLINE="earlycon=msm_hsl_uart,0x78b0000 console=ttyMSM0,115200 console=tty0 PMOS_NO_OUTPUT_REDIRECT"
+CMDLINE="earlycon=msm_hsl_uart,0x78b0000 console=ttyMSM0,115200 console=tty0 ignore_loglevel ramoops.mem_address=0xb0000000 ramoops.mem_size=0x800000 ramoops.console_size=0x80000 ramoops.record_size=0x20000 ramoops.dump_oops=1 PMOS_NO_OUTPUT_REDIRECT"
 python3 - "$OUT_DIR/Image.gz-dtb" "$OUT_DIR/initramfs.cpio.gz" "$CMDLINE" "$OUT_DIR/alpine-ramboot.img" << 'MKBOOTPY'
 import hashlib, struct, sys
 
