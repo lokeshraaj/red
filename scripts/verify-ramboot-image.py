@@ -278,6 +278,8 @@ def main():
     lib_basenames = {k.split("/")[-1] for k in entries if k.startswith("usr/lib/") or k.startswith("lib/")}
     elf_count = 0
     for name, (mode, _, _, _, _, _, fdata) in entries.items():
+        if name.startswith(("usr/lib/firmware/", "lib/firmware/")):
+            continue
         if (mode & 0o170000) == 0o100000 and fdata[:4] == b"\x7fELF":
             elf_count += 1
             cls, mach, interp, needed = inspect_elf64(fdata)
