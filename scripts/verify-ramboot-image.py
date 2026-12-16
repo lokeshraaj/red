@@ -234,7 +234,7 @@ def main():
     cmdline = data[64:576].split(b"\x00", 1)[0].decode("utf-8", "replace")
     id_bytes = data[576:608]
     assert magic == b"ANDROID!" and hdr_ver == 0 and pgsize == 2048
-    assert (kaddr, raddr, tags) == (0x80008000, 0x82000000, 0x80000100)
+    assert (kaddr, tags, raddr) == (0x80200000, 0x81E00000, 0x82000000), f"Unexpected addrs {(hex(kaddr), hex(tags), hex(raddr))}"
     assert len(data) < 0x1FF00000
 
     align = lambda n: ((n + pgsize - 1) // pgsize) * pgsize
@@ -249,10 +249,13 @@ def main():
 
     dtb_idx = k_blob.rfind(b"\xd0\x0d\xfe\xed")
     assert dtb_idx > 0
+    dtb_len = len(k_blob) - dtb_idx
     k_uncomp = gzip.decompress(k_blob[:dtb_idx])
     assert k_uncomp[0x38:0x3C] == b"ARMd"
-    _, img_size, _ = struct.unpack("<QQQ", k_uncomp[8:32])
-    assert kaddr + img_size < raddr, "Uncompressed kernel overlaps ramdisk!"
+    text_off, img_size, _ = struct.unpack("<QQQ", k_uncomp[8:32])
+    assert (kaddr & 0x1FFFFF) == (text_off & 0x1FFFFF), f"ARM64 2MiB alignment mismatch: kaddr={hex(kaddr)} text_offset={hex(text_off)}"
+    assert kaddr + img_size < tags, "Uncompressed kernel overlaps tags_addr (DTB)!"
+    assert tags + dtb_len + 0x40000 < raddr, "DTB at tags_addr overlaps ramdisk!"
     assert raddr + rsize < 0x84A00000, "Ramdisk overlaps qseecom@84a00000!"
 
     ikcfg = extract_ikconfig(k_uncomp)

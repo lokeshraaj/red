@@ -364,10 +364,10 @@ with open(r_path, "rb") as f:
 
 page_size = 2048
 base = 0x80000000
-k_addr = base + 0x00008000
-r_addr = base + 0x02000000  # 32 MiB offset avoids 25.7 MiB uncompressed kernel overlap & stays below 0x84A00000
+k_addr = base + 0x00200000  # 2 MiB-aligned for ARM64 Image (text_offset=0x0); ends ~0x81BB0000
+r_addr = base + 0x02000000  # 32 MiB offset; stays safely below qseecom@84a00000
 s_addr = 0x00000000
-t_addr = base + 0x00000100
+t_addr = base + 0x01E00000  # 30 MiB offset; cleanly after kernel & before ramdisk (avoids 0x80000100 DTB overwrite!)
 
 cmd_bytes = cmdline.encode("ascii")
 if len(cmd_bytes) > 512 + 1024 - 1:
@@ -438,8 +438,10 @@ print(f"Cmdline            : {cmdline}")
 print(f"Uncompressed Root  : {rootfs_kb} KiB ({rootfs_kb/1024:.2f} MiB)")
 assert magic == "ANDROID!", "Invalid magic!"
 assert hdr_ver == 0 and pg_sz == 2048, "Header mismatch!"
-assert k_addr == 0x80008000 and r_addr == 0x82000000 and t_addr == 0x80000100, "Address mismatch!"
-assert k_addr + uncomp_k < r_addr, "Uncompressed kernel overlaps ramdisk load address!"
+assert k_addr == 0x80200000 and t_addr == 0x81E00000 and r_addr == 0x82000000, "Address mismatch!"
+assert (k_addr & 0x1FFFFF) == 0, "ARM64 kernel_addr (text_offset=0) must be 2 MiB aligned!"
+assert k_addr + uncomp_k < t_addr, "Uncompressed kernel overlaps tags_addr (DTB)!"
+assert t_addr + os.path.getsize(dtb_path) + 0x40000 < r_addr, "tags_addr DTB overlaps ramdisk!"
 assert r_addr + r_size < 0x84A00000, "Ramdisk overlaps qseecom_mem (0x84A00000)!"
 assert total_bytes < 0x1ff00000, "Exceeds fastboot max-download-size!"
 print("HEADER_ASSERTIONS  : PASS")
