@@ -24,6 +24,8 @@ jobs:
         run: |
           make all
           file out/scrcpy_h264_bridge
+          file out/scrcpy_h264_bridge | grep -q "ARM aarch64"
+          readelf -h out/scrcpy_h264_bridge | grep -q "AArch64"
           cat out/scrcpy_h264_bridge.sha256
 
       - name: Upload ARM64 artifact bundle
