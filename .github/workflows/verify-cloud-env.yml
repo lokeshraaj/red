@@ -1,0 +1,26 @@
+name: Verify Cloud Linux Build Environment
+
+on:
+  workflow_dispatch:
+
+jobs:
+  verify-x64-cross:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install toolchain and kernel build dependencies
+        run: bash .devcontainer/setup.sh
+
+      - name: Generate verification report artifact
+        run: |
+          mkdir -p out
+          bash scripts/verify-toolchain.sh | tee out/cloud-env-verification.txt
+
+      - name: Upload verification artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: cloud-env-verification
+          path: out/cloud-env-verification.txt
+          retention-days: 7

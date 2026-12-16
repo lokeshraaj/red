@@ -1,0 +1,17 @@
+# Build artifacts & local staging
+build/
+out/
+artifacts/
+*.img
+*.dtb
+*.tar.gz
+*.tar.xz
+*.zip
+*.log
+
+# Python / IDE
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+Thumbs.db
