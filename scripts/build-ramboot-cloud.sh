@@ -45,7 +45,7 @@ yes "" | pmbootstrap init || true
 
 echo "=== 4. Installing kernel + DTB + minimal Alpine packages into chroot ==="
 pmbootstrap --details-to-stdout -y chroot --suffix=rootfs_qcom-msm89x7 \
-  --add=alpine-baselayout,busybox,busybox-openrc,musl,openrc,openssh-server,openssh-client,iproute2,iw,wpa_supplicant,v4l-utils,kmod,linux-postmarketos-qcom-msm89x7,firmware-qcom-adreno-a300 \
+  --add=alpine-baselayout,busybox,busybox-extras,busybox-openrc,musl,openrc,openssh-server,openssh-client,iproute2,iw,wpa_supplicant,v4l-utils,kmod,linux-postmarketos-qcom-msm89x7,firmware-qcom-adreno-a300 \
   -- /bin/sh -c '
     echo "Installed kernel packages:"
     apk info | grep -E "linux-postmarketos|firmware-qcom|openssh|wpa_supplicant|v4l-utils" || true
@@ -83,6 +83,10 @@ sudo rsync -a \
 
 sudo mkdir -p "$ROOTFS_STAGE"/{proc,sys,dev,dev/pts,tmp,run,mnt,var/run,root/.ssh}
 sudo chmod 1777 "$ROOTFS_STAGE/tmp"
+sudo mknod -m 666 "$ROOTFS_STAGE/dev/null" c 1 3 || true
+sudo mknod -m 666 "$ROOTFS_STAGE/dev/zero" c 1 5 || true
+sudo mknod -m 600 "$ROOTFS_STAGE/dev/console" c 5 1 || true
+sudo mknod -m 666 "$ROOTFS_STAGE/dev/tty" c 5 0 || true
 
 # Configure networking, SSH, and RAM-only /init (NEVER mounts eMMC mmcblk0!)
 sudo tee "$ROOTFS_STAGE/etc/hostname" >/dev/null << 'EOF'
@@ -104,8 +108,9 @@ if [ -f "$ROOTFS_STAGE/etc/ssh/sshd_config" ]; then
   sudo sed -i 's/^#*PermitRootLogin.*/PermitRootLogin yes/' "$ROOTFS_STAGE/etc/ssh/sshd_config"
   sudo sed -i 's/^#*PasswordAuthentication.*/PasswordAuthentication yes/' "$ROOTFS_STAGE/etc/ssh/sshd_config"
 fi
-sudo chroot "$ROOTFS_STAGE" /usr/bin/ssh-keygen -A || true
-sudo chroot "$ROOTFS_STAGE" /bin/busybox --list | grep -E '^(udhcpd|sh|mount|ip)$' || true
+sudo chroot "$ROOTFS_STAGE" /usr/bin/ssh-keygen -A
+ls -la "$ROOTFS_STAGE/etc/ssh/ssh_host_"*
+sudo chroot "$ROOTFS_STAGE" /bin/sh -c "command -v udhcpd && command -v sshd && command -v iw && command -v v4l2-ctl"
 
 sudo tee "$ROOTFS_STAGE/init" >/dev/null << 'EOF'
 #!/bin/sh
@@ -211,49 +216,96 @@ cp "$DTB" "$OUT_DIR/msm8917-xiaomi-riva.dtb"
 cat "$OUT_DIR/Image.gz" "$OUT_DIR/msm8917-xiaomi-riva.dtb" > "$OUT_DIR/Image.gz-dtb"
 
 CMDLINE="earlycon=msm_hsl_uart,0x78b0000 console=ttyMSM0,115200 console=tty0 PMOS_NO_OUTPUT_REDIRECT"
-mkbootimg \
-  --kernel "$OUT_DIR/Image.gz-dtb" \
-  --ramdisk "$OUT_DIR/initramfs.cpio.gz" \
-  --cmdline "$CMDLINE" \
-  --header_version 0 \
-  --pagesize 2048 \
-  --base 0x80000000 \
-  --kernel_offset 0x00008000 \
-  --ramdisk_offset 0x01000000 \
-  --tags_offset 0x00000100 \
-  --output "$OUT_DIR/alpine-ramboot.img"
+python3 - "$OUT_DIR/Image.gz-dtb" "$OUT_DIR/initramfs.cpio.gz" "$CMDLINE" "$OUT_DIR/alpine-ramboot.img" << 'MKBOOTPY'
+import hashlib, struct, sys
+
+k_path, r_path, cmdline, out_path = sys.argv[1:5]
+with open(k_path, "rb") as f:
+    kernel = f.read()
+with open(r_path, "rb") as f:
+    ramdisk = f.read()
+
+page_size = 2048
+base = 0x80000000
+k_addr = base + 0x00008000
+r_addr = base + 0x02000000  # 32 MiB offset avoids 25.7 MiB uncompressed kernel overlap & stays below 0x84A00000
+s_addr = 0x00000000
+t_addr = base + 0x00000100
+
+cmd_bytes = cmdline.encode("ascii")
+if len(cmd_bytes) > 512 + 1024 - 1:
+    raise ValueError("cmdline too long")
+cmd_main = cmd_bytes[:512].ljust(512, b"\x00")
+cmd_extra = cmd_bytes[512:].ljust(1024, b"\x00")
+
+sha = hashlib.sha1()
+for data in (kernel, ramdisk):
+    sha.update(data)
+    sha.update(struct.pack("<I", len(data)))
+# Second stage empty (size 0)
+sha.update(struct.pack("<I", 0))
+id_digest = sha.digest().ljust(32, b"\x00")
+
+def pad_page(buf):
+    rem = len(buf) % page_size
+    return buf if rem == 0 else buf + b"\x00" * (page_size - rem)
+
+hdr = struct.pack(
+    "<8s10I16s512s32s1024s",
+    b"ANDROID!",
+    len(kernel), k_addr,
+    len(ramdisk), r_addr,
+    0, s_addr,
+    t_addr, page_size, 0, 0,
+    b"",
+    cmd_main,
+    id_digest,
+    cmd_extra,
+)
+assert len(hdr) == 1632, f"Unexpected header size {len(hdr)}"
+
+with open(out_path, "wb") as f:
+    f.write(pad_page(hdr))
+    f.write(pad_page(kernel))
+    f.write(pad_page(ramdisk))
+MKBOOTPY
 
 echo "=== 8. Verifying generated boot.img header, architecture, sizes & SHA-256 ==="
-python3 - "$OUT_DIR/alpine-ramboot.img" "$UNCOMPRESSED_ROOTFS_KB" << 'PYEOF' | tee "$OUT_DIR/ramboot-verification-report.txt"
-import os, struct, sys
+python3 - "$OUT_DIR/alpine-ramboot.img" "$UNCOMPRESSED_ROOTFS_KB" "$OUT_DIR/Image.gz" "$OUT_DIR/msm8917-xiaomi-riva.dtb" "$OUT_DIR/initramfs.cpio.gz" << 'PYEOF' | tee "$OUT_DIR/ramboot-verification-report.txt"
+import gzip, os, struct, sys
 
-img_path = sys.argv[1]
-rootfs_kb = int(sys.argv[2])
+img_path, rootfs_kb, gz_path, dtb_path, rd_path = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
 with open(img_path, "rb") as f:
     hdr = f.read(1632)
+with gzip.open(gz_path, "rb") as gz:
+    uncomp_k = len(gz.read())
 
 magic = hdr[0:8].decode("ascii", "replace")
 k_size, k_addr, r_size, r_addr, s_size, s_addr, t_addr, pg_sz, hdr_ver, os_ver = struct.unpack("<10I", hdr[8:48])
-cmdline = hdr[64:576].split(b"\x00", 1)[0].decode("ascii", "replace")
+cmdline = (hdr[64:576] + hdr[608:1632]).split(b"\x00", 1)[0].decode("ascii", "replace")
 total_bytes = os.path.getsize(img_path)
 
-print(f"Boot Image        : {os.path.basename(img_path)} ({total_bytes} bytes / {total_bytes/1048576:.2f} MiB)")
-print(f"Magic             : {magic}")
-print(f"Header Version    : {hdr_ver}")
-print(f"Page Size         : {pg_sz}")
-print(f"Kernel Size       : {k_size} bytes ({k_size/1048576:.2f} MiB)")
-print(f"Kernel Addr       : 0x{k_addr:08X} (end=0x{k_addr + k_size:08X})")
-print(f"Ramdisk Size      : {r_size} bytes ({r_size/1048576:.2f} MiB)")
-print(f"Ramdisk Addr      : 0x{r_addr:08X}")
-print(f"Tags Addr         : 0x{t_addr:08X}")
-print(f"Cmdline           : {cmdline}")
-print(f"Uncompressed Root : {rootfs_kb} KiB ({rootfs_kb/1024:.2f} MiB)")
+print(f"Boot Image         : {os.path.basename(img_path)} ({total_bytes} bytes / {total_bytes/1048576:.2f} MiB)")
+print(f"Magic              : {magic}")
+print(f"Header Version     : {hdr_ver}")
+print(f"Page Size          : {pg_sz}")
+print(f"Kernel Compressed  : {os.path.getsize(gz_path)} bytes ({os.path.getsize(gz_path)/1048576:.2f} MiB)")
+print(f"Kernel Uncompressed: {uncomp_k} bytes ({uncomp_k/1048576:.2f} MiB)")
+print(f"DTB Size           : {os.path.getsize(dtb_path)} bytes")
+print(f"Kernel+DTB Packed  : {k_size} bytes ({k_size/1048576:.2f} MiB)")
+print(f"Kernel Addr        : 0x{k_addr:08X} (uncompressed end=0x{k_addr + uncomp_k:08X})")
+print(f"Ramdisk Compressed : {r_size} bytes ({r_size/1048576:.2f} MiB)")
+print(f"Ramdisk Addr       : 0x{r_addr:08X} (end=0x{r_addr + r_size:08X})")
+print(f"Tags Addr          : 0x{t_addr:08X}")
+print(f"Cmdline            : {cmdline}")
+print(f"Uncompressed Root  : {rootfs_kb} KiB ({rootfs_kb/1024:.2f} MiB)")
 assert magic == "ANDROID!", "Invalid magic!"
 assert hdr_ver == 0 and pg_sz == 2048, "Header mismatch!"
-assert k_addr == 0x80008000 and r_addr == 0x81000000 and t_addr == 0x80000100, "Address mismatch!"
-assert k_addr + k_size < r_addr, "Kernel overlaps ramdisk load address!"
+assert k_addr == 0x80008000 and r_addr == 0x82000000 and t_addr == 0x80000100, "Address mismatch!"
+assert k_addr + uncomp_k < r_addr, "Uncompressed kernel overlaps ramdisk load address!"
+assert r_addr + r_size < 0x84A00000, "Ramdisk overlaps qseecom_mem (0x84A00000)!"
 assert total_bytes < 0x1ff00000, "Exceeds fastboot max-download-size!"
-print("HEADER_ASSERTIONS : PASS")
+print("HEADER_ASSERTIONS  : PASS")
 PYEOF
 
 echo "Architecture check inside initramfs rootfs:" | tee -a "$OUT_DIR/ramboot-verification-report.txt"
