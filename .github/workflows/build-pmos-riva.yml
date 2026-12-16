@@ -14,10 +14,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Free runner disk space for pmbootstrap chroots
-        run: |
-          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
-          df -h
+      - name: Check runner disk space
+        run: df -h
 
       - name: Set up QEMU arm64 binfmt_misc
         uses: docker/setup-qemu-action@v3

@@ -10,8 +10,11 @@ df -h .
 sudo modprobe loop || true
 ls -la /dev/loop-control /dev/loop0 2>/dev/null || true
 
-echo "=== 2. Installing pmbootstrap ==="
-python3 -m pip install --user --break-system-packages --upgrade pmbootstrap
+echo "=== 2. Installing pmbootstrap from official GitLab repo ==="
+PMB_SRC="${PMB_SRC:-$HOME/pmbootstrap-src}"
+rm -rf "$PMB_SRC"
+git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$PMB_SRC"
+python3 -m pip install --user --break-system-packages "$PMB_SRC"
 export PATH="$HOME/.local/bin:$PATH"
 pmbootstrap --version
 
@@ -45,7 +48,11 @@ pmbootstrap config extra_packages "openssh,iw,v4l-utils,ffmpeg,python3,curl,nano
 pmbootstrap config
 
 echo "=== 5. Building postmarketOS (native Alpine) image (--no-fde) ==="
-pmbootstrap -y install --no-fde --password=pmosriva
+if pmbootstrap install --help | grep -q -- '--password'; then
+  pmbootstrap -y install --no-fde --password=pmosriva
+else
+  printf 'pmosriva\npmosriva\n' | pmbootstrap -y install --no-fde
+fi
 
 echo "=== 6. Exporting images & generating checksums ==="
 pmbootstrap export "$EXPORT_DIR"
