@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+WORK_DIR="${PMB_WORK:-$HOME/.local/var/pmbootstrap}"
+EXPORT_DIR="${PMOS_EXPORT_DIR:-$PWD/out/pmos-riva}"
+APORTS_DIR="${WORK_DIR}/cache_git/pmaports"
+
+echo "=== 1. Checking host disk & loop devices ==="
+df -h .
+sudo modprobe loop || true
+ls -la /dev/loop-control /dev/loop0 2>/dev/null || true
+
+echo "=== 2. Installing pmbootstrap ==="
+python3 -m pip install --user --break-system-packages --upgrade pmbootstrap
+export PATH="$HOME/.local/bin:$PATH"
+pmbootstrap --version
+
+echo "=== 3. Fetching pmaports (edge) & verifying xiaomi-riva ==="
+mkdir -p "$(dirname "$APORTS_DIR")" "$EXPORT_DIR"
+if [ ! -d "$APORTS_DIR/.git" ]; then
+  git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmaports.git "$APORTS_DIR"
+fi
+find "$APORTS_DIR/device" -maxdepth 3 \( -name "*xiaomi-riva*" -o -name "*msm89x7*" \) | sort
+
+DEV_NAME="xiaomi-riva"
+if [ ! -d "$APORTS_DIR/device/testing/device-xiaomi-riva" ] && \
+   [ ! -d "$APORTS_DIR/device/community/device-xiaomi-riva" ] && \
+   [ ! -d "$APORTS_DIR/device/downstream/device-xiaomi-riva" ]; then
+  if [ -d "$APORTS_DIR/device/testing/device-qcom-msm89x7" ] || \
+     [ -d "$APORTS_DIR/device/community/device-qcom-msm89x7" ]; then
+    DEV_NAME="qcom-msm89x7"
+  fi
+fi
+echo "Selected pmaports device: $DEV_NAME"
+
+echo "=== 4. Configuring pmbootstrap non-interactively ==="
+pmbootstrap config work "$WORK_DIR"
+pmbootstrap config aports "$APORTS_DIR"
+pmbootstrap config device "$DEV_NAME"
+pmbootstrap config ui console
+pmbootstrap config user riva
+pmbootstrap config hostname redmi5a-alpine
+pmbootstrap config ssh_keys False
+pmbootstrap config extra_packages "openssh,iw,v4l-utils,ffmpeg,python3,curl,nano"
+pmbootstrap config
+
+echo "=== 5. Building postmarketOS (native Alpine) image (--no-fde) ==="
+pmbootstrap -y install --no-fde --password=pmosriva
+
+echo "=== 6. Exporting images & generating checksums ==="
+pmbootstrap export "$EXPORT_DIR"
+ls -lh "$EXPORT_DIR"
+
+# Follow symlinks from pmbootstrap export into concrete artifact files
+STAGE_DIR="$PWD/out/pmos-riva-bundle"
+rm -rf "$STAGE_DIR"
+mkdir -p "$STAGE_DIR"
+cp -L "$EXPORT_DIR"/* "$STAGE_DIR"/
+
+for img in "$STAGE_DIR"/*.img; do
+  [ -f "$img" ] || continue
+  echo "Compressing $(basename "$img") with xz..."
+  xz -T0 -6 -k "$img"
+  rm -f "$img"
+done
+
+(
+  cd "$STAGE_DIR"
+  sha256sum * > SHA256SUMS
+  ls -lh
+  cat SHA256SUMS
+)

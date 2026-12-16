@@ -1,0 +1,45 @@
+name: Stage M1 Build Native Alpine (postmarketOS) xiaomi-riva
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/build-pmos-cloud.sh'
+      - '.github/workflows/build-pmos-riva.yml'
+
+jobs:
+  build-pmos-riva:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space for pmbootstrap chroots
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          df -h
+
+      - name: Set up QEMU arm64 binfmt_misc
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Install pmbootstrap host dependencies & prepare loop devices
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git python3-pip kpartx util-linux psmisc openssl xz-utils ca-certificates curl
+          sudo modprobe loop || true
+          for i in $(seq 0 7); do
+            [ -e "/dev/loop$i" ] || sudo mknod -m 0660 "/dev/loop$i" b 7 "$i"
+          done
+
+      - name: Build postmarketOS native Alpine image for xiaomi-riva
+        run: bash scripts/build-pmos-cloud.sh
+
+      - name: Upload Stage M1 postmarketOS artifact bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: pmos-xiaomi-riva-stage-m1
+          path: out/pmos-riva-bundle/
+          retention-days: 14
