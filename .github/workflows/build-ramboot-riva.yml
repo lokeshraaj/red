@@ -26,7 +26,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            git python3-pip kpartx util-linux cpio gzip rsync file openssl ca-certificates curl
+            git python3-pip kpartx util-linux cpio gzip rsync file openssl ca-certificates curl mkbootimg
 
       - name: Build & verify RAM-only alpine-ramboot.img
         run: bash scripts/build-ramboot-cloud.sh

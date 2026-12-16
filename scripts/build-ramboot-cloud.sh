@@ -13,7 +13,7 @@ echo "=== 1. Installing pmbootstrap from official Nura/postmarketOS GitLab ==="
 PMB_SRC="${PMB_SRC:-$HOME/pmbootstrap-src}"
 rm -rf "$PMB_SRC"
 git clone --depth 1 https://gitlab.nura.eco/nura/pmbootstrap.git "$PMB_SRC"
-python3 -m pip install --user --break-system-packages "$PMB_SRC" mkbootimg
+python3 -m pip install --user --break-system-packages "$PMB_SRC"
 export PATH="$HOME/.local/bin:$PATH"
 pmbootstrap --version
 
