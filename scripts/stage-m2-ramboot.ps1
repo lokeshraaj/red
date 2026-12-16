@@ -7,10 +7,22 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Lk2ndPath = "$PSScriptRoot\..\artifacts\stage-m2\lk2nd.img"
+    [string]$Lk2ndPath = ""
 )
 
 $ErrorActionPreference = "Stop"
+
+if (-not $Lk2ndPath) {
+    $cloudLk2nd = Join-Path $PSScriptRoot "..\artifacts\stage-m2\lk2nd.img"
+    $localLk2nd = "D:\redmi\redmi-alpine-lab\builds\lk2nd-23.1\lk2nd-msm8952.img"
+    if (Test-Path $cloudLk2nd) {
+        $Lk2ndPath = $cloudLk2nd
+    } elseif (Test-Path $localLk2nd) {
+        $Lk2ndPath = $localLk2nd
+    } else {
+        throw "No lk2nd image found in $cloudLk2nd or $localLk2nd"
+    }
+}
 
 if (-not (Test-Path $Lk2ndPath)) {
     throw "lk2nd image not found at $Lk2ndPath"
