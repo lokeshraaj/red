@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'scripts/build-pmos-cloud.sh'
+      - 'scripts/inspect-pmos-kernel.sh'
       - '.github/workflows/build-pmos-riva.yml'
 
 jobs:
@@ -26,7 +27,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            git python3-pip kpartx util-linux psmisc openssl xz-utils ca-certificates curl
+            git python3-pip kpartx util-linux psmisc openssl xz-utils ca-certificates curl device-tree-compiler
           sudo modprobe loop || true
           for i in $(seq 0 7); do
             [ -e "/dev/loop$i" ] || sudo mknod -m 0660 "/dev/loop$i" b 7 "$i"
@@ -34,6 +35,22 @@ jobs:
 
       - name: Build postmarketOS native Alpine image for xiaomi-riva
         run: bash scripts/build-pmos-cloud.sh
+
+      - name: Run kernel, DTS, firmware & extlinux audit
+        run: bash scripts/inspect-pmos-kernel.sh out/pmos-audit
+
+      - name: Stage lightweight Stage M2 boot & audit bundle
+        run: |
+          mkdir -p out/pmos-stage-m2
+          cp out/pmos-riva-bundle/lk2nd.img out/pmos-riva-bundle/dtbs.tar.gz out/pmos-audit/* out/pmos-stage-m2/
+          (cd out/pmos-stage-m2 && sha256sum * > SHA256SUMS)
+
+      - name: Upload lightweight Stage M2 boot & audit artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: pmos-stage-m2-boot-and-audit
+          path: out/pmos-stage-m2/
+          retention-days: 14
 
       - name: Upload Stage M1 postmarketOS artifact bundle
         uses: actions/upload-artifact@v4
