@@ -66,15 +66,25 @@ fi
 echo "=== 6. Exporting images & generating checksums ==="
 pmbootstrap export "$EXPORT_DIR"
 ls -lh "$EXPORT_DIR"
+find "$EXPORT_DIR/dtbs" -name "*riva*" || true
 
 # Follow symlinks from pmbootstrap export into concrete artifact files
 STAGE_DIR="$PWD/out/pmos-riva-bundle"
 rm -rf "$STAGE_DIR"
 mkdir -p "$STAGE_DIR"
-cp -L "$EXPORT_DIR"/* "$STAGE_DIR"/
+cp -rL "$EXPORT_DIR"/* "$STAGE_DIR"/
+
+if [ -d "$STAGE_DIR/dtbs" ]; then
+  tar -czf "$STAGE_DIR/dtbs.tar.gz" -C "$STAGE_DIR" dtbs
+  rm -rf "$STAGE_DIR/dtbs"
+fi
 
 for img in "$STAGE_DIR"/*.img; do
   [ -f "$img" ] || continue
+  # Keep lk2nd.img uncompressed for fastboot boot/flash convenience; compress huge rootfs .img
+  if [ "$(basename "$img")" = "lk2nd.img" ]; then
+    continue
+  fi
   echo "Compressing $(basename "$img") with xz..."
   xz -T0 -6 -k "$img"
   rm -f "$img"
