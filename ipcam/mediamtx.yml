@@ -3,11 +3,12 @@ logDestinations: [stdout]
 
 readTimeout: 10s
 writeTimeout: 10s
+writeQueueSize: 512
 
 # Keep only LAN-relevant protocols enabled (no RTMP/SRT)
 rtsp: yes
 rtspAddress: :8554
-protocols: [tcp, udp]
+rtspTransports: [tcp, udp]
 
 rtmp: no
 srt: no
@@ -15,6 +16,9 @@ srt: no
 hls: yes
 hlsAddress: :8888
 hlsVariant: lowLatency
+hlsSegmentCount: 7
+hlsSegmentDuration: 1s
+hlsPartDuration: 200ms
 
 webrtc: yes
 webrtcAddress: :8889
