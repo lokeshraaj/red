@@ -55,6 +55,7 @@ extra_packages = openssh,iw,v4l-utils,ffmpeg,python3,curl,nano
 mirrors.alpine = http://dl-cdn.alpinelinux.org/alpine/
 mirrors.pmaports = http://mirror.postmarketos.org/postmarketos/
 EOF
+yes "" | pmbootstrap init || true
 pmbootstrap config
 
 echo "=== 5. Building postmarketOS (native Alpine) image (--no-fde) ==="
