@@ -62,7 +62,8 @@ cp "$KCFG" .config
   --enable IKCONFIG_PROC \
   --module VIDEO_QCOM_CAMSS \
   --module I2C_QCOM_CCI \
-  --module I2C_CHARDEV
+  --module I2C_CHARDEV \
+  --module VIDEO_S5K3L8
 
 make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
@@ -71,6 +72,7 @@ for sym in \
   CONFIG_VIDEO_QCOM_CAMSS=m \
   CONFIG_I2C_QCOM_CCI=m \
   CONFIG_I2C_CHARDEV=m \
+  CONFIG_VIDEO_S5K3L8=m \
   CONFIG_VIDEO_V4L2_SUBDEV_API=y \
   CONFIG_MEDIA_CONTROLLER=y \
   CONFIG_QCOM_IOMMU=y \
@@ -115,12 +117,13 @@ assert re.search(r"camss@1b34000\s*\{[^}]*status\s*=\s*\"okay\"", dts, re.S), "c
 assert re.search(r"camss@1b34000\s*\{[^}]*vdda-supply", dts, re.S), "camss@1b34000 missing vdda-supply!"
 assert re.search(r"cci@1b0c000\s*\{[^}]*status\s*=\s*\"okay\"", dts, re.S), "cci@1b0c000 not okay!"
 assert "cam-sensor-rear-default-state" in dts, "Missing cam-sensor-rear-default-state!"
-print("  [OK] DTB camss@1b34000, cci@1b0c000 & rear GPIO pinctrl validated.")
+assert "samsung,s5k3l8" in dts, "Missing samsung,s5k3l8 in DTB!"
+print("  [OK] DTB camss@1b34000, cci@1b0c000, samsung,s5k3l8 & rear GPIO pinctrl validated.")
 DTCHECK
 
 rm -f "$OUT_KERNEL/riva-decompiled.dts"
 file "$OUT_KERNEL/boot/vmlinuz"
-find "$OUT_KERNEL/usr/lib/modules/$KREL" -name "*camss*.ko*" -o -name "*cci*.ko*" -o -name "i2c-dev.ko*"
+find "$OUT_KERNEL/usr/lib/modules/$KREL" -name "*camss*.ko*" -o -name "*cci*.ko*" -o -name "i2c-dev.ko*" -o -name "s5k3l8.ko*"
 
 # Free ~2-3 GB kernel build dir before pmbootstrap stage
 rm -rf "$SRC_DIR"

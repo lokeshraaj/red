@@ -277,6 +277,8 @@ def main():
             "CONFIG_VIDEO_QCOM_CAMSS",
             "CONFIG_I2C_QCOM_CCI",
             "CONFIG_I2C_CHARDEV",
+            "CONFIG_VIDEO_S5K3L8",
+            "CONFIG_V4L2_CCI_I2C",
             "CONFIG_VIDEO_V4L2_SUBDEV_API",
             "CONFIG_MEDIA_CONTROLLER",
             "CONFIG_QCOM_IOMMU",
@@ -301,6 +303,9 @@ def main():
         assert b"qcom,msm8974-cci" in cci_node["compatible"], "Missing qcom,msm8974-cci compatible"
         rear_pinctrl = nodes["/soc@0/pinctrl@1000000/cam-sensor-rear-default-state"]
         assert b"gpio35" in rear_pinctrl["pins"] and b"gpio36" in rear_pinctrl["pins"]
+        s5k3l8_node = nodes["/soc@0/cci@1b0c000/i2c-bus@0/camera-sensor@10"]
+        assert b"samsung,s5k3l8" in s5k3l8_node["compatible"], "Missing samsung,s5k3l8 compatible!"
+        assert "remote-endpoint" in nodes["/soc@0/camss@1b34000/ports/port@0/endpoint"]
 
     cpio_raw = gzip.decompress(r_blob)
     entries = parse_cpio(cpio_raw)
@@ -325,7 +330,7 @@ def main():
     mdep = entries["usr/lib/modules/7.1.3-msm89x7/modules.dep"][6].decode("utf-8", "replace")
     assert "usb_f_ncm.ko.zst:" in mdep and "libcomposite.ko.zst" in mdep and "u_ether.ko.zst" in mdep
     if m4_camera:
-        for req_mod in ("qcom-camss.ko.zst", "i2c-qcom-cci.ko.zst", "i2c-dev.ko.zst"):
+        for req_mod in ("qcom-camss.ko.zst", "i2c-qcom-cci.ko.zst", "i2c-dev.ko.zst", "s5k3l8.ko.zst"):
             assert any(req_mod in ln for ln in mdep.splitlines()), f"Missing {req_mod} in modules.dep!"
             assert any(k.endswith(req_mod) for k in entries), f"Missing {req_mod} file in CPIO!"
         for req_bin in ("usr/bin/media-ctl", "usr/bin/v4l2-ctl"):

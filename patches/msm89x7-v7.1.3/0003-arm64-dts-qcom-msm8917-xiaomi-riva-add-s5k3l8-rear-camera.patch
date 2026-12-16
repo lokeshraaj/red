@@ -1,0 +1,61 @@
+diff --git a/arch/arm64/boot/dts/qcom/msm8917-xiaomi-riva.dts b/arch/arm64/boot/dts/qcom/msm8917-xiaomi-riva.dts
+index 0fc475e..f947b43 100644
+--- a/arch/arm64/boot/dts/qcom/msm8917-xiaomi-riva.dts
++++ b/arch/arm64/boot/dts/qcom/msm8917-xiaomi-riva.dts
+@@ -53,6 +53,18 @@
+ 	vdda-supply = <&pm8937_l2>;
+ 
+ 	status = "okay";
++
++	ports {
++		port@0 {
++			reg = <0>;
++
++			csiphy0_ep: endpoint {
++				clock-lanes = <7>;
++				data-lanes = <0 1 2 3>;
++				remote-endpoint = <&rear_cam_ep>;
++			};
++		};
++	};
+ };
+ 
+ &cci {
+@@ -62,6 +74,37 @@
+ 	status = "okay";
+ };
+ 
++&cci_i2c0 {
++	camera-sensor@10 {
++		compatible = "samsung,s5k3l8";
++		reg = <0x10>;
++
++		clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
++		clock-frequency = <24000000>;
++
++		pinctrl-0 = <&cam_sensor_rear_default>, <&camss_mclk0_default>;
++		pinctrl-names = "default";
++
++		reset-gpios = <&tlmm 35 GPIO_ACTIVE_LOW>;
++
++		vdda-supply = <&pm8937_l22>;
++		vddd-supply = <&pm8937_l23>;
++		vddio-supply = <&pm8937_l6>;
++		afvdd-supply = <&pm8937_l17>;
++
++		orientation = <1>;
++		rotation = <90>;
++
++		port {
++			rear_cam_ep: endpoint {
++				data-lanes = <0 1 2 3>;
++				remote-endpoint = <&csiphy0_ep>;
++				link-frequencies = /bits/ 64 <562000000>;
++			};
++		};
++	};
++};
++
+ &panel {
+ 	compatible = "xiaomi,riva-panel";
+ };

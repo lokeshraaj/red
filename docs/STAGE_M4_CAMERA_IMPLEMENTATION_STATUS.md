@@ -2,7 +2,7 @@
 
 **Baseline Repository Commit:** `f09a9be`  
 **Target Kernel:** `linux-postmarketos-qcom-msm89x7` `v7.1.3-r1`  
-**Current Phase:** **Phase C Step 1 + Phase D Workflow Ready**; Step C2 (`s5k3l8.c`) remains gated on resolving `UNKNOWN` S5K3L8 register tables.
+**Current Phase:** **Phase C Step 1 + Phase D Verified** (GitHub Actions Run `49899180981`, `alpine-ramboot-m4.img` `SHA-256: db9c7133279fbe938efbfe57c7da6894e9332264aecde348cd74e3086858e077`); Step C2 (`s5k3l8.c`) remains gated on resolving `UNKNOWN` S5K3L8 register tables, and Phase E awaits explicit phone-test approval.
 
 ---
 
@@ -12,10 +12,10 @@
 |---|---|---|---|
 | **Phase A** | Source-level investigation (CAMSS, CCI, sensors, DTBs) | **DONE** | Audited `v7.1.3-r1` (`camss.c`, `i2c-qcom-cci.c`, `s5k3m5.c`, `msm8917.dtsi`, `msm8937-xiaomi-land.dts`, `msm8917-xiaomi-rolex.dts`), `pmaports-nura`, `patchwork.linuxtv.org` (`s5k5e8` `#175732`/`#174868`), and `crDroid 10.12` DTB (`boot-unpatched-crdroid-10.12.img`). |
 | **Phase B** | Technical design, test plan & status documentation | **DONE** | Created `docs/STAGE_M4_CAMERA_PORT_DESIGN.md`, `docs/STAGE_M4_CAMERA_TEST_PLAN.md`, `docs/STAGE_M4_CAMERA_IMPLEMENTATION_STATUS.md`, and `PROJECT_STATUS.md`. |
-| **Phase C Step 1** | Minimal DTS patch (`&camss` + `&cci` + rear TLMM pins) | **DONE (CLOUD READY)** | Authored `patches/msm89x7-v7.1.3/0001-arm64-dts-qcom-msm8917-xiaomi-riva-enable-camss-cci.patch` (`git apply --check` passed cleanly on `v7.1.3-r1`). |
+| **Phase C Step 1** | Minimal DTS patch (`&camss` + `&cci` + rear TLMM pins) | **DONE** | `patches/msm89x7-v7.1.3/0001-arm64-dts-qcom-msm8917-xiaomi-riva-enable-camss-cci.patch` compiled into `msm8917-xiaomi-riva.dtb` (`7.1.3-msm89x7`). |
 | **Phase C Step 2** | `drivers/media/i2c/s5k3l8.c` + sensor endpoint binding | **GATED** | Blocked on `UNKNOWN` S5K3L8 register sequences unless authorized to extract from device `libmmcamera_s5k3l8_ofilm_riva.so` or verified open source. |
-| **Phase D** | Cloud ARM64 build & automated validation workflow | **IMPLEMENTED (PUSH / CI PENDING)** | Added `scripts/build-m4-kernel-cloud.sh`, `scripts/build-m4-ramboot-cloud.sh`, `--m4-camera` checks in `scripts/verify-ramboot-image.py`, and `.github/workflows/build-m4-ramboot-riva.yml`. |
-| **Phase E** | Incremental RAM-only hardware testing on phone | **PENDING (APPROVAL REQUIRED)** | Requires separate explicit user approval per phone test. Zero phone operations performed in Stage M4. |
+| **Phase D** | Cloud ARM64 build & automated validation workflow | **COMPLETE & VERIFIED** | Run `49899180981` (`8e47062`) passed (`152` AArch64 ELFs, `camss`/`cci` DT nodes `okay`, `qcom-camss`/`i2c-qcom-cci`/`i2c-dev`/`media-ctl`, `rsize=12,554,144` ending at `0x841f8fa0 < 0x84a00000`, `SHA-256` verified locally). |
+| **Phase E** | Incremental RAM-only hardware testing on phone | **PENDING (APPROVAL REQUIRED)** | Gate 1 image ready at `artifacts/ramboot-m4/alpine-ramboot-m4.img`. Zero phone operations performed in Stage M4. |
 
 ---
 

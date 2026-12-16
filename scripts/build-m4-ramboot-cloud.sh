@@ -92,7 +92,7 @@ if [ -d "$ROOTFS_STAGE/lib" ] && [ ! -L "$ROOTFS_STAGE/lib" ]; then
   sudo ln -sfn "../../usr/lib/modules/$KREL" "$ROOTFS_STAGE/lib/modules/$KREL"
 fi
 sudo depmod -b "$ROOTFS_STAGE/usr" "$KREL"
-sudo chroot "$ROOTFS_STAGE" /sbin/modinfo -k "$KREL" qcom_camss i2c-qcom-cci i2c-dev usb_f_ncm >/dev/null
+sudo chroot "$ROOTFS_STAGE" /sbin/modinfo -k "$KREL" qcom_camss i2c-qcom-cci i2c-dev s5k3l8 usb_f_ncm >/dev/null
 
 sudo mkdir -p "$ROOTFS_STAGE"/{proc,sys,dev,dev/pts,tmp,run,mnt,var/run,root/.ssh}
 sudo chmod 1777 "$ROOTFS_STAGE/tmp"
@@ -280,8 +280,8 @@ if [ -d /run/sshd ]; then
   fi
 fi
 
-# Optional non-blocking hardware modules (WCNSS, Venus, CCI, I2C-dev, CAMSS)
-for mod in qcom_wcnss_pil wcn36xx venus_core venus_enc venus_dec i2c-qcom-cci i2c-dev qcom_camss; do
+# Optional non-blocking hardware modules (WCNSS, Venus, CCI, I2C-dev, CAMSS, S5K3L8)
+for mod in qcom_wcnss_pil wcn36xx venus_core venus_enc venus_dec i2c-qcom-cci i2c-dev qcom_camss s5k3l8; do
   if modprobe "$mod" 2>>"$LOG"; then
     log_msg "Optional module loaded: $mod"
   else
@@ -326,7 +326,7 @@ with open(os.path.join(mod_base, "modules.dep"), encoding="utf-8") as f:
 seeds = (
     "usb_f_ncm", "libcomposite", "u_ether",
     "wcn36xx", "qcom_wcnss_pil", "wcnss_ctrl",
-    "qcom-camss", "i2c-qcom-cci", "i2c-dev", "v4l2-cci",
+    "qcom-camss", "i2c-qcom-cci", "i2c-dev", "v4l2-cci", "s5k3l8",
     "venus-", "msm.ko", "panel-xiaomi-riva",
 )
 kept = set()
@@ -336,7 +336,7 @@ while stack:
     if cur not in kept:
         kept.add(cur)
         stack.extend(dep_map.get(cur, []))
-for req in ("qcom-camss", "i2c-qcom-cci", "i2c-dev", "usb_f_ncm"):
+for req in ("qcom-camss", "i2c-qcom-cci", "i2c-dev", "s5k3l8", "usb_f_ncm"):
     assert any(req in m for m in kept), f"Required module {req} missing from closure!"
 removed = 0
 kdir = os.path.join(mod_base, "kernel")
@@ -352,7 +352,7 @@ print(f"Kernel modules pruned: kept {len(kept)}, removed {removed}")
 MODPRUNEEOF
 
 sudo depmod -b "$ROOTFS_STAGE/usr" "$KREL"
-sudo chroot "$ROOTFS_STAGE" /sbin/modinfo -k "$KREL" qcom_camss i2c-qcom-cci i2c-dev usb_f_ncm >/dev/null
+sudo chroot "$ROOTFS_STAGE" /sbin/modinfo -k "$KREL" qcom_camss i2c-qcom-cci i2c-dev s5k3l8 usb_f_ncm >/dev/null
 
 UNCOMPRESSED_ROOTFS_KB=$(sudo du -sk "$ROOTFS_STAGE" | awk '{print $1}')
 echo "Uncompressed Alpine M4 rootfs size: ${UNCOMPRESSED_ROOTFS_KB} KiB"
