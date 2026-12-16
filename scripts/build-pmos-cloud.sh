@@ -35,16 +35,24 @@ if [ ! -d "$APORTS_DIR/device/testing/device-xiaomi-riva" ] && \
   fi
 fi
 echo "Selected pmaports device: $DEV_NAME"
+ls -la "$APORTS_DIR/device/testing/device-$DEV_NAME" "$APORTS_DIR/device/testing/firmware-$DEV_NAME" 2>/dev/null || true
 
-echo "=== 4. Configuring pmbootstrap non-interactively ==="
-pmbootstrap config work "$WORK_DIR"
-pmbootstrap config aports "$APORTS_DIR"
-pmbootstrap config device "$DEV_NAME"
-pmbootstrap config ui console
-pmbootstrap config user riva
-pmbootstrap config hostname redmi5a-alpine
-pmbootstrap config ssh_keys False
-pmbootstrap config extra_packages "openssh,iw,v4l-utils,ffmpeg,python3,curl,nano"
+echo "=== 4. Configuring pmbootstrap non-interactively (~/.config/pmbootstrap_v3.cfg) ==="
+mkdir -p "$HOME/.config"
+cat << EOF > "$HOME/.config/pmbootstrap_v3.cfg"
+[pmbootstrap]
+aports = $APORTS_DIR
+work = $WORK_DIR
+device = $DEV_NAME
+ui = console
+user = riva
+hostname = redmi5a-alpine
+jobs = 4
+ssh_keys = False
+extra_packages = openssh,iw,v4l-utils,ffmpeg,python3,curl,nano
+mirrors.alpine = http://dl-cdn.alpinelinux.org/alpine/
+mirrors.pmaports = http://mirror.postmarketos.org/postmarketos/
+EOF
 pmbootstrap config
 
 echo "=== 5. Building postmarketOS (native Alpine) image (--no-fde) ==="
