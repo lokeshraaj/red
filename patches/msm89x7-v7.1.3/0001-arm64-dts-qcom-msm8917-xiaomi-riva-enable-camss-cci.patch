@@ -1,0 +1,58 @@
+From: Stage M4 Bring-up <riva-ipcam@local>
+Subject: [PATCH] arm64: dts: qcom: msm8917-xiaomi-riva: enable CAMSS and CCI for Step C1 bring-up
+
+Enable the Qualcomm MSM8917 Camera Subsystem (&camss) with pm8937_l2 VDDA
+supply and Qualcomm Camera Control Interface (&cci on cci_i2c0 gpio29/gpio30)
+for Xiaomi Redmi 5A (riva), and add the rear sensor reset/standby pin
+configuration (gpio35, gpio36) under &tlmm.
+
+Rear S5K3L8 sensor endpoint binding is intentionally deferred to Step C2 once
+verified register initialization tables, PLL link frequency, and 7-bit CCI
+slave address are confirmed; with zero endpoints bound, v4l2-async completes
+immediately and exposes CSID Test Pattern Generator and VFE RDI video nodes
+alongside CCI I2C buses for incremental Stage M4 Gate 1 testing.
+
+Signed-off-by: Stage M4 Bring-up <riva-ipcam@local>
+---
+ arch/arm64/boot/dts/qcom/msm8917-xiaomi-riva.dts | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/qcom/msm8917-xiaomi-riva.dts b/arch/arm64/boot/dts/qcom/msm8917-xiaomi-riva.dts
+index 111111111111..222222222222 100644
+--- a/arch/arm64/boot/dts/qcom/msm8917-xiaomi-riva.dts
++++ b/arch/arm64/boot/dts/qcom/msm8917-xiaomi-riva.dts
+@@ -48,6 +48,19 @@ charger@6b {
+ 		omit-battery-class;
+ 	};
+ };
++
++&camss {
++	vdda-supply = <&pm8937_l2>;
++
++	status = "okay";
++};
++
++&cci {
++	pinctrl-0 = <&cci0_default>;
++	pinctrl-names = "default";
++
++	status = "okay";
++};
+ 
+ &panel {
+ 	compatible = "xiaomi,riva-panel";
+@@ -69,5 +82,12 @@ bq25601_int_default: bq25601-int-default-state {
+ 		function = "gpio";
+ 		drive-strength = <2>;
+ 		bias-pull-up;
+ 	};
++
++	cam_sensor_rear_default: cam-sensor-rear-default-state {
++		pins = "gpio35", "gpio36";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
+ };
+-- 
+2.43.0

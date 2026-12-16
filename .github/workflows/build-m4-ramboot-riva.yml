@@ -1,0 +1,60 @@
+name: Build Stage M4 Custom Kernel & RAM-Boot Image (riva)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'patches/msm89x7-v7.1.3/**'
+      - 'scripts/build-m4-kernel-cloud.sh'
+      - 'scripts/build-m4-ramboot-cloud.sh'
+      - 'scripts/verify-ramboot-image.py'
+      - '.github/workflows/build-m4-ramboot-riva.yml'
+
+jobs:
+  build-m4-ramboot-riva:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check runner disk space & free space if needed
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android || true
+          df -h
+
+      - name: Set up QEMU arm64 binfmt_misc
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Install ARM64 cross-toolchain, kernel build deps & packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git gcc-aarch64-linux-gnu g++-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            make bc bison flex libssl-dev libelf-dev device-tree-compiler dwarves zstd \
+            kmod python3-pip kpartx util-linux cpio gzip rsync file openssl ca-certificates curl
+
+      - name: Build Stage M4 ARM64 Kernel, riva DTB & Modules
+        run: bash scripts/build-m4-kernel-cloud.sh
+
+      - name: Package & Verify Stage M4 RAM-only Alpine Boot Image
+        run: bash scripts/build-m4-ramboot-cloud.sh
+
+      - name: Stage artifact bundle
+        run: |
+          mkdir -p out/m4-artifact
+          cp out/ramboot-riva-m4/alpine-ramboot-m4.img \
+             out/ramboot-riva-m4/m4-ramboot-verification-report.txt \
+             out/ramboot-riva-m4/SHA256SUMS \
+             out/m4-kernel/kernel.release \
+             out/m4-artifact/
+          ls -lh out/m4-artifact/
+
+      - name: Upload Stage M4 RAM-only Alpine boot image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: riva-alpine-ramboot-m4
+          path: out/m4-artifact/
+          retention-days: 14

@@ -221,11 +221,13 @@ def run_posix_gadget_sandbox(usb_script: str):
 
 
 def main():
-    if len(sys.argv) != 2:
-        print(f"Usage: {sys.argv[0]} <path/to/alpine-ramboot.img>", file=sys.stderr)
+    args = [a for a in sys.argv[1:] if a != "--m4-camera"]
+    m4_camera = "--m4-camera" in sys.argv[1:]
+    if len(args) != 1:
+        print(f"Usage: {sys.argv[0]} [--m4-camera] <path/to/alpine-ramboot.img>", file=sys.stderr)
         sys.exit(2)
 
-    img_path = sys.argv[1]
+    img_path = args[0]
     with open(img_path, "rb") as f:
         data = f.read()
 
@@ -260,7 +262,26 @@ def main():
 
     ikcfg = extract_ikconfig(k_uncomp)
     assert ikcfg is not None, "IKCONFIG missing"
-    for k in ("CONFIG_BLK_DEV_INITRD", "CONFIG_DEVTMPFS", "CONFIG_TMPFS", "CONFIG_RD_GZIP", "CONFIG_USB_CHIPIDEA", "CONFIG_PHY_QCOM_USB_HS", "CONFIG_USB_CONFIGFS_NCM", "CONFIG_MODULE_COMPRESS_ZSTD"):
+    req_kcfg = [
+        "CONFIG_BLK_DEV_INITRD",
+        "CONFIG_DEVTMPFS",
+        "CONFIG_TMPFS",
+        "CONFIG_RD_GZIP",
+        "CONFIG_USB_CHIPIDEA",
+        "CONFIG_PHY_QCOM_USB_HS",
+        "CONFIG_USB_CONFIGFS_NCM",
+        "CONFIG_MODULE_COMPRESS_ZSTD",
+    ]
+    if m4_camera:
+        req_kcfg.extend([
+            "CONFIG_VIDEO_QCOM_CAMSS",
+            "CONFIG_I2C_QCOM_CCI",
+            "CONFIG_I2C_CHARDEV",
+            "CONFIG_VIDEO_V4L2_SUBDEV_API",
+            "CONFIG_MEDIA_CONTROLLER",
+            "CONFIG_QCOM_IOMMU",
+        ])
+    for k in req_kcfg:
         assert ikcfg.get(k) in ("y", "m"), f"{k} disabled ({ikcfg.get(k)})"
 
     nodes = parse_fdt(k_blob[dtb_idx:])
@@ -270,6 +291,16 @@ def main():
     assert usb_node["dr_mode"].rstrip(b"\x00") == b"peripheral"
     assert usb_node["status"].rstrip(b"\x00") == b"okay"
     assert nodes["/soc@0/phy@6c000"]["status"].rstrip(b"\x00") == b"okay"
+    if m4_camera:
+        camss_node = nodes["/soc@0/camss@1b34000"]
+        assert camss_node["status"].rstrip(b"\x00") == b"okay", "camss@1b34000 is not okay!"
+        assert b"qcom,msm8917-camss" in camss_node["compatible"], "Missing qcom,msm8917-camss compatible"
+        assert "vdda-supply" in camss_node, "camss@1b34000 missing vdda-supply!"
+        cci_node = nodes["/soc@0/cci@1b0c000"]
+        assert cci_node["status"].rstrip(b"\x00") == b"okay", "cci@1b0c000 is not okay!"
+        assert b"qcom,msm8974-cci" in cci_node["compatible"], "Missing qcom,msm8974-cci compatible"
+        rear_pinctrl = nodes["/soc@0/pinctrl@1000000/cam-sensor-rear-default-state"]
+        assert b"gpio35" in rear_pinctrl["pins"] and b"gpio36" in rear_pinctrl["pins"]
 
     cpio_raw = gzip.decompress(r_blob)
     entries = parse_cpio(cpio_raw)
@@ -293,6 +324,17 @@ def main():
     # Verify modules & modules.dep
     mdep = entries["usr/lib/modules/7.1.3-msm89x7/modules.dep"][6].decode("utf-8", "replace")
     assert "usb_f_ncm.ko.zst:" in mdep and "libcomposite.ko.zst" in mdep and "u_ether.ko.zst" in mdep
+    if m4_camera:
+        for req_mod in ("qcom-camss.ko.zst", "i2c-qcom-cci.ko.zst", "i2c-dev.ko.zst"):
+            assert any(req_mod in ln for ln in mdep.splitlines()), f"Missing {req_mod} in modules.dep!"
+            assert any(k.endswith(req_mod) for k in entries), f"Missing {req_mod} file in CPIO!"
+        for req_bin in ("usr/bin/media-ctl", "usr/bin/v4l2-ctl"):
+            assert req_bin in entries, f"Missing {req_bin} in CPIO!"
+        assert any(k.endswith("/i2cdetect") for k in entries), "Missing i2cdetect in CPIO!"
+        m_kver = re.search(rb"Linux version (\S+)", k_uncomp)
+        assert m_kver and m_kver.group(1).decode("ascii", "replace") == "7.1.3-msm89x7", (
+            f"Kernel release mismatch: {m_kver.group(1) if m_kver else None}"
+        )
 
     # Inspect /init & /usr/bin/ramboot-usb-net ordering and guards
     init_txt = entries["init"][6].decode("utf-8", "replace")
@@ -335,6 +377,8 @@ def main():
     sandbox_status = run_posix_gadget_sandbox(usb_txt)
 
     print(f"VERIFY_RAMBOOT_IMG      : PASS")
+    if m4_camera:
+        print("M4_CAMERA_DTB_KCFG_MODS : PASS (camss@1b34000=okay, cci@1b0c000=okay, qcom-camss/cci/i2c-dev/media-ctl)")
     print(f"SHA256                  : {sha256}")
     print(f"ALL_ELF_AARCH64_CHECKED : {elf_count} binaries (0 missing shared libs)")
     print(f"USB_GADGET_CONFIG       : CDC-NCM (VID={extracted['idVendor']}, PID={extracted['idProduct']}, cls={extracted['bDeviceClass']}/{extracted['bDeviceSubClass']}/{extracted['bDeviceProtocol']}, IP=172.16.42.1/24)")
