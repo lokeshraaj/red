@@ -1,0 +1,36 @@
+name: Build ARM64 Linux Tools
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'src/**'
+      - 'Makefile'
+      - '.github/workflows/build-arm64-tools.yml'
+
+jobs:
+  build-aarch64:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install ARM64 static cross-compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu file
+
+      - name: Cross-compile static aarch64 binaries
+        run: |
+          make all
+          file out/scrcpy_h264_bridge
+          cat out/scrcpy_h264_bridge.sha256
+
+      - name: Upload ARM64 artifact bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: riva-alpine-arm64-tools
+          path: |
+            out/scrcpy_h264_bridge
+            out/scrcpy_h264_bridge.sha256
+          retention-days: 14
