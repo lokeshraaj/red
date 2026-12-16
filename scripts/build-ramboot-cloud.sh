@@ -111,6 +111,131 @@ fi
 sudo chroot "$ROOTFS_STAGE" /usr/bin/ssh-keygen -A
 ls -la "$ROOTFS_STAGE/etc/ssh/ssh_host_"*
 sudo chroot "$ROOTFS_STAGE" /bin/sh -c "command -v udhcpd && command -v sshd && command -v iw && command -v v4l2-ctl"
+sudo chroot "$ROOTFS_STAGE" /usr/sbin/sshd -t
+sudo chroot "$ROOTFS_STAGE" /usr/bin/udhcpd --help >/dev/null 2>&1 || true
+
+sudo tee "$ROOTFS_STAGE/usr/bin/ramboot-usb-net" >/dev/null << 'EOF'
+#!/bin/sh
+# Configure USB CDC-NCM gadget and host DHCP for Xiaomi Redmi 5A (riva, MSM8917)
+# Supports RAMBOOT_SYS_DIR / RAMBOOT_RUN_DIR overrides for host-side sandbox tests.
+set -eu
+
+SYS_DIR="${RAMBOOT_SYS_DIR:-/sys}"
+RUN_DIR="${RAMBOOT_RUN_DIR:-/run}"
+UDC_WAIT_SECS="${RAMBOOT_UDC_WAIT:-5}"
+
+echo "[usb-net] Step 1: Loading libcomposite and usb_f_ncm..."
+modprobe libcomposite
+modprobe usb_f_ncm
+
+echo "[usb-net] Step 2: Ensuring ConfigFS is mounted..."
+mkdir -p "$SYS_DIR/kernel/config"
+if [ ! -d "$SYS_DIR/kernel/config/usb_gadget" ]; then
+  mount -t configfs none "$SYS_DIR/kernel/config"
+fi
+GADGET_ROOT="$SYS_DIR/kernel/config/usb_gadget"
+[ -d "$GADGET_ROOT" ] || { echo "[usb-net] ERROR: $GADGET_ROOT unavailable"; exit 1; }
+
+echo "[usb-net] Step 3: Waiting for MSM8917 USB Device Controller (UDC)..."
+UDC=""
+i=0
+while [ "$i" -lt "$UDC_WAIT_SECS" ]; do
+  for cand in "$SYS_DIR"/class/udc/*; do
+    [ -e "$cand" ] || continue
+    cname=$(basename "$cand")
+    case "$cname" in
+      *ci_hdrc*|*78db000*) UDC="$cname"; break ;;
+    esac
+    [ -z "$UDC" ] && UDC="$cname"
+  done
+  [ -n "$UDC" ] && break
+  i=$((i + 1))
+  sleep 1
+done
+[ -n "$UDC" ] || { echo "[usb-net] ERROR: No UDC found in $SYS_DIR/class/udc"; exit 1; }
+UDC_DRV=$(readlink -f "$SYS_DIR/class/udc/$UDC/device/driver" 2>/dev/null || echo "unknown")
+echo "[usb-net] Selected UDC: $UDC (driver: $UDC_DRV)"
+
+echo "[usb-net] Step 4: Creating CDC-NCM USB ConfigFS gadget (g1)..."
+G="$GADGET_ROOT/g1"
+if [ -d "$G" ] && [ -w "$G/UDC" ]; then
+  echo "" > "$G/UDC" 2>/dev/null || true
+fi
+mkdir -p "$G"
+echo "0x1d6b" > "$G/idVendor"
+echo "0x0104" > "$G/idProduct"
+echo "0x0200" > "$G/bcdUSB"
+echo "0x0100" > "$G/bcdDevice"
+echo "0xEF" > "$G/bDeviceClass"
+echo "0x02" > "$G/bDeviceSubClass"
+echo "0x01" > "$G/bDeviceProtocol"
+
+mkdir -p "$G/strings/0x409"
+echo "riva-alpine-01" > "$G/strings/0x409/serialnumber"
+echo "Alpine-postmarketOS" > "$G/strings/0x409/manufacturer"
+echo "Redmi 5A CDC-NCM" > "$G/strings/0x409/product"
+
+mkdir -p "$G/functions/ncm.usb0"
+echo "02:5a:52:49:56:01" > "$G/functions/ncm.usb0/dev_addr"
+echo "02:5a:52:49:56:02" > "$G/functions/ncm.usb0/host_addr"
+
+mkdir -p "$G/configs/c.1/strings/0x409"
+echo "CDC NCM Ethernet" > "$G/configs/c.1/strings/0x409/configuration"
+echo "0x80" > "$G/configs/c.1/bmAttributes"
+echo "250" > "$G/configs/c.1/MaxPower"
+
+if [ ! -e "$G/configs/c.1/ncm.usb0" ]; then
+  ln -s "$G/functions/ncm.usb0" "$G/configs/c.1/ncm.usb0"
+fi
+
+echo "[usb-net] Step 5: Binding gadget g1 to UDC $UDC..."
+echo "$UDC" > "$G/UDC"
+
+echo "[usb-net] Step 6: Resolving NCM network interface..."
+USB_IF=""
+i=0
+while [ "$i" -lt "$UDC_WAIT_SECS" ]; do
+  if [ -r "$G/functions/ncm.usb0/ifname" ]; then
+    cand=$(tr -d '\r\n' < "$G/functions/ncm.usb0/ifname")
+    if [ -n "$cand" ] && [ -e "$SYS_DIR/class/net/$cand" ]; then
+      USB_IF="$cand"
+      break
+    fi
+  fi
+  for net in usb0 usb1 ncm0 eth0; do
+    if [ -e "$SYS_DIR/class/net/$net" ]; then
+      USB_IF="$net"
+      break 2
+    fi
+  done
+  i=$((i + 1))
+  sleep 1
+done
+[ -n "$USB_IF" ] || { echo "[usb-net] ERROR: NCM network interface not created"; exit 1; }
+echo "[usb-net] Resolved USB interface: $USB_IF"
+
+echo "[usb-net] Step 7: Configuring IP 172.16.42.1/24 on $USB_IF..."
+ip addr flush dev "$USB_IF" 2>/dev/null || true
+ip addr add 172.16.42.1/24 dev "$USB_IF"
+ip link set "$USB_IF" up
+ip addr show dev "$USB_IF"
+
+echo "[usb-net] Step 8: Starting udhcpd on $USB_IF (172.16.42.2-172.16.42.10)..."
+mkdir -p "$RUN_DIR"
+cat << UDHCPD > "$RUN_DIR/udhcpd.conf"
+start 172.16.42.2
+end 172.16.42.10
+interface $USB_IF
+pidfile $RUN_DIR/udhcpd.pid
+lease_file $RUN_DIR/udhcpd.leases
+option subnet 255.255.255.0
+option lease 86400
+UDHCPD
+: > "$RUN_DIR/udhcpd.leases"
+udhcpd -S "$RUN_DIR/udhcpd.conf"
+echo "[usb-net] Ready: $USB_IF -> 172.16.42.1/24 + DHCP active."
+EOF
+sudo chmod 0755 "$ROOTFS_STAGE/usr/bin/ramboot-usb-net"
 
 sudo tee "$ROOTFS_STAGE/init" >/dev/null << 'EOF'
 #!/bin/sh
@@ -121,60 +246,69 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 mount -t proc proc /proc
 mount -t sysfs sysfs /sys
 mount -t devtmpfs devtmpfs /dev 2>/dev/null || true
-mkdir -p /dev/pts /dev/shm /run /tmp /var/run/sshd
+mkdir -p /dev/pts /dev/shm /run /tmp
 mount -t devpts devpts /dev/pts
 mount -t tmpfs tmpfs /run
 mount -t tmpfs tmpfs /tmp
 
-hostname -F /etc/hostname 2>/dev/null || hostname riva-alpine-ram
-ip link set lo up
+# Create SSH runtime directory strictly AFTER mounting tmpfs on /run
+mkdir -p /run/sshd
+chmod 0755 /run/sshd
+chown 0:0 /run/sshd 2>/dev/null || true
 
-# Load core mainline modules (never mounting eMMC)
-KVER=$(uname -r)
-for mod in usb_f_rndis g_ether qcom_wcnss_pil wcn36xx venus_core venus_enc venus_dec qcom_camss; do
-  modprobe "$mod" 2>/dev/null || true
+LOG=/run/ramboot-init.log
+log_msg() {
+  echo "[ramboot] $1" >> "$LOG"
+  echo "[ramboot] $1" > /dev/kmsg 2>/dev/null || echo "[ramboot] $1"
+}
+
+if [ ! -d /run/sshd ]; then
+  log_msg "ERROR: /run/sshd missing after tmpfs mount!"
+fi
+
+hostname -F /etc/hostname 2>/dev/null || hostname riva-alpine-ram
+ip link set lo up || log_msg "WARN: failed to bring up lo"
+
+# Step 1: Configure USB CDC-NCM gadget + 172.16.42.1/24 + udhcpd BEFORE SSH
+USB_NET_READY=0
+if /usr/bin/ramboot-usb-net >> "$LOG" 2>&1; then
+  if ip addr show 2>/dev/null | grep -q "172.16.42.1/24"; then
+    USB_NET_READY=1
+    log_msg "USB networking verified: 172.16.42.1/24 up."
+  else
+    log_msg "WARN: ramboot-usb-net exited 0 but 172.16.42.1/24 missing."
+  fi
+else
+  log_msg "WARN: USB gadget setup failed; see $LOG for diagnostics."
+fi
+
+# Step 2: Start OpenSSH ONLY after networking and /run/sshd verification
+if [ -d /run/sshd ]; then
+  if [ "$USB_NET_READY" -eq 1 ]; then
+    log_msg "Starting sshd after USB networking ready..."
+  else
+    log_msg "Starting sshd on loopback/console fallback (USB net unavailable)..."
+  fi
+  if /usr/sbin/sshd -E /run/sshd.log; then
+    log_msg "sshd started successfully."
+  else
+    log_msg "ERROR: sshd failed to start (see /run/sshd.log)."
+  fi
+else
+  log_msg "ERROR: Refusing to start sshd because /run/sshd does not exist."
+fi
+
+# Step 3: Optional non-blocking hardware modules (WCNSS Wi-Fi, Venus, CAMSS)
+# Never blocks USB networking/SSH and never mounts Android eMMC firmware partitions.
+for mod in qcom_wcnss_pil wcn36xx venus_core venus_enc venus_dec qcom_camss; do
+  if modprobe "$mod" 2>>"$LOG"; then
+    log_msg "Optional module loaded: $mod"
+  else
+    log_msg "Optional module skipped/unavailable (non-fatal): $mod"
+  fi
 done
 
-# Bring up USB gadget networking (172.16.42.1/24) via ConfigFS if g_ether didn't auto-create usb0
-mkdir -p /sys/kernel/config
-mount -t configfs none /sys/kernel/config 2>/dev/null || true
-if ! ip link show usb0 >/dev/null 2>&1 && [ -d /sys/kernel/config/usb_gadget ]; then
-  UDC=$(ls /sys/class/udc 2>/dev/null | head -n1)
-  if [ -n "$UDC" ] && [ ! -d /sys/kernel/config/usb_gadget/g1 ]; then
-    mkdir -p /sys/kernel/config/usb_gadget/g1
-    cd /sys/kernel/config/usb_gadget/g1
-    echo 0x18d1 > idVendor
-    echo 0x4ee7 > idProduct
-    mkdir -p strings/0x409
-    echo "riva-ram" > strings/0x409/serialnumber
-    echo "Alpine" > strings/0x409/manufacturer
-    echo "Redmi 5A Alpine RAM" > strings/0x409/product
-    mkdir -p functions/rndis.usb0 configs/c.1/strings/0x409
-    echo "RNDIS" > configs/c.1/strings/0x409/configuration
-    ln -s functions/rndis.usb0 configs/c.1/ 2>/dev/null || true
-    echo "$UDC" > UDC 2>/dev/null || true
-    cd /
-  fi
-fi
-
-if ip link show usb0 >/dev/null 2>&1; then
-  ip addr add 172.16.42.1/24 dev usb0 2>/dev/null || true
-  ip link set usb0 up
-  # Serve DHCP lease to Windows USB RNDIS host (172.16.42.2)
-  cat << 'UDHCPD' > /tmp/udhcpd.conf
-start 172.16.42.2
-end 172.16.42.10
-interface usb0
-option subnet 255.255.255.0
-option lease 86400
-UDHCPD
-  udhcpd -S /tmp/udhcpd.conf 2>/dev/null || true
-fi
-
-# Start OpenSSH daemon
-/usr/sbin/sshd -E /tmp/sshd.log 2>/dev/null || /usr/sbin/sshd 2>/dev/null || true
-
-echo "=== Redmi 5A Native Alpine RAM Boot Ready (Zero eMMC Mounted) ===" > /dev/kmsg 2>/dev/null || true
+log_msg "=== Redmi 5A Native Alpine RAM Boot Complete (Zero eMMC Mounted, usb_net=${USB_NET_READY}) ==="
 echo "Kernel: $(uname -a)"
 free -m
 
@@ -185,8 +319,11 @@ while true; do
 done
 EOF
 sudo chmod 0755 "$ROOTFS_STAGE/init"
+sudo chroot "$ROOTFS_STAGE" /bin/sh -n /init
+sudo chroot "$ROOTFS_STAGE" /bin/sh -n /usr/bin/ramboot-usb-net
 
-# Prune unneeded docs/man/locales to keep RAM footprint tiny
+# Strip host-emulation QEMU binary & docs/man/locales to keep CPIO 100% ARM64 ELF and tiny
+sudo rm -f "$ROOTFS_STAGE"/usr/bin/qemu-* "$ROOTFS_STAGE"/bin/qemu-* 2>/dev/null || true
 sudo rm -rf "$ROOTFS_STAGE/usr/share/man" "$ROOTFS_STAGE/usr/share/doc" "$ROOTFS_STAGE/usr/share/info"
 
 UNCOMPRESSED_ROOTFS_KB=$(sudo du -sk "$ROOTFS_STAGE" | awk '{print $1}')
@@ -309,8 +446,11 @@ print("HEADER_ASSERTIONS  : PASS")
 PYEOF
 
 echo "Architecture check inside initramfs rootfs:" | tee -a "$OUT_DIR/ramboot-verification-report.txt"
-file "$ROOTFS_STAGE/bin/busybox" "$ROOTFS_STAGE/usr/sbin/sshd" | tee -a "$OUT_DIR/ramboot-verification-report.txt"
+file "$ROOTFS_STAGE/bin/busybox" "$ROOTFS_STAGE/usr/sbin/sshd" "$ROOTFS_STAGE/usr/bin/busybox-extras" | tee -a "$OUT_DIR/ramboot-verification-report.txt"
 file "$ROOTFS_STAGE/bin/busybox" | grep -q "ARM aarch64"
+
+echo "Host-side offline audit & USB ConfigFS descriptor simulation:" | tee -a "$OUT_DIR/ramboot-verification-report.txt"
+python3 scripts/verify-ramboot-image.py "$OUT_DIR/alpine-ramboot.img" | tee -a "$OUT_DIR/ramboot-verification-report.txt"
 
 (
   cd "$OUT_DIR"

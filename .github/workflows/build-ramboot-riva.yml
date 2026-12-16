@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - 'scripts/build-ramboot-cloud.sh'
+      - 'scripts/verify-ramboot-image.py'
       - '.github/workflows/build-ramboot-riva.yml'
 
 jobs:
