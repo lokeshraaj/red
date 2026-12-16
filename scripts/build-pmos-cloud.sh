@@ -3,7 +3,7 @@ set -euo pipefail
 
 WORK_DIR="${PMB_WORK:-$HOME/.local/var/pmbootstrap}"
 EXPORT_DIR="${PMOS_EXPORT_DIR:-$PWD/out/pmos-riva}"
-APORTS_DIR="${WORK_DIR}/cache_git/pmaports"
+APORTS_DIR="${PMB_APORTS:-$HOME/pmaports}"
 
 echo "=== 1. Checking host disk & loop devices ==="
 df -h .
@@ -18,8 +18,9 @@ python3 -m pip install --user --break-system-packages "$PMB_SRC"
 export PATH="$HOME/.local/bin:$PATH"
 pmbootstrap --version
 
-echo "=== 3. Fetching pmaports (edge) & verifying xiaomi-riva ==="
-mkdir -p "$(dirname "$APORTS_DIR")" "$EXPORT_DIR"
+echo "=== 3. Fetching pmaports (edge) & verifying xiaomi-riva / qcom-msm89x7 ==="
+rm -rf "$WORK_DIR"
+mkdir -p "$EXPORT_DIR"
 if [ ! -d "$APORTS_DIR/.git" ]; then
   git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmaports.git "$APORTS_DIR"
 fi
@@ -36,6 +37,7 @@ if [ ! -d "$APORTS_DIR/device/testing/device-xiaomi-riva" ] && \
 fi
 echo "Selected pmaports device: $DEV_NAME"
 ls -la "$APORTS_DIR/device/testing/device-$DEV_NAME" "$APORTS_DIR/device/testing/firmware-$DEV_NAME" 2>/dev/null || true
+grep -E '^(pkgname|subpackages|depends)=' "$APORTS_DIR/device/testing/device-$DEV_NAME/APKBUILD" "$APORTS_DIR/device/testing/firmware-$DEV_NAME/APKBUILD" 2>/dev/null || true
 
 echo "=== 4. Configuring pmbootstrap non-interactively (~/.config/pmbootstrap_v3.cfg) ==="
 mkdir -p "$HOME/.config"
