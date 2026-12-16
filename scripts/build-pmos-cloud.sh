@@ -10,10 +10,10 @@ df -h .
 sudo modprobe loop || true
 ls -la /dev/loop-control /dev/loop0 2>/dev/null || true
 
-echo "=== 2. Installing pmbootstrap from official GitLab repo ==="
+echo "=== 2. Installing pmbootstrap from official Nura/postmarketOS GitLab repo ==="
 PMB_SRC="${PMB_SRC:-$HOME/pmbootstrap-src}"
 rm -rf "$PMB_SRC"
-git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmbootstrap.git "$PMB_SRC"
+git clone --depth 1 https://gitlab.nura.eco/nura/pmbootstrap.git "$PMB_SRC"
 python3 -m pip install --user --break-system-packages "$PMB_SRC"
 export PATH="$HOME/.local/bin:$PATH"
 pmbootstrap --version
@@ -22,7 +22,7 @@ echo "=== 3. Fetching pmaports (edge) & verifying xiaomi-riva / qcom-msm89x7 ===
 rm -rf "$WORK_DIR"
 mkdir -p "$EXPORT_DIR"
 if [ ! -d "$APORTS_DIR/.git" ]; then
-  git clone --depth 1 https://gitlab.postmarketos.org/postmarketOS/pmaports.git "$APORTS_DIR"
+  git clone --depth 1 https://gitlab.nura.eco/nura/pmaports.git "$APORTS_DIR"
 fi
 find "$APORTS_DIR/device" -maxdepth 3 \( -name "*xiaomi-riva*" -o -name "*msm89x7*" \) | sort
 
@@ -52,17 +52,15 @@ hostname = redmi5a-alpine
 jobs = 4
 ssh_keys = False
 extra_packages = openssh,iw,v4l-utils,ffmpeg,python3,curl,nano
-mirrors.alpine = http://dl-cdn.alpinelinux.org/alpine/
-mirrors.pmaports = http://mirror.postmarketos.org/postmarketos/
 EOF
 yes "" | pmbootstrap init || true
 pmbootstrap config
 
 echo "=== 5. Building postmarketOS (native Alpine) image (--no-fde) ==="
 if pmbootstrap install --help | grep -q -- '--password'; then
-  pmbootstrap -y install --no-fde --password=pmosriva
+  pmbootstrap --details-to-stdout -y install --no-fde --password=pmosriva
 else
-  printf 'pmosriva\npmosriva\n' | pmbootstrap -y install --no-fde
+  printf 'pmosriva\npmosriva\n' | pmbootstrap --details-to-stdout -y install --no-fde
 fi
 
 echo "=== 6. Exporting images & generating checksums ==="
