@@ -45,14 +45,14 @@ yes "" | pmbootstrap init || true
 
 echo "=== 4. Installing kernel + DTB + minimal Alpine packages into chroot ==="
 pmbootstrap --details-to-stdout -y chroot --suffix=rootfs_qcom-msm89x7 \
-  --add=alpine-baselayout,busybox,busybox-extras,busybox-openrc,musl,openrc,openssh-server,openssh-client,iproute2,iw,wpa_supplicant,v4l-utils,kmod,linux-postmarketos-qcom-msm89x7,firmware-qcom-adreno-a300 \
+  --add=alpine-baselayout,busybox,busybox-extras,busybox-openrc,musl,openrc,openssh-server,openssh-keygen,iproute2,iw,v4l-utils,kmod,linux-postmarketos-qcom-msm89x7,firmware-qcom-adreno-a300 \
   -- /bin/sh -c '
     echo "Installed kernel packages:"
-    apk info | grep -E "linux-postmarketos|firmware-qcom|openssh|wpa_supplicant|v4l-utils" || true
-    # Fetch only relevant MSM8917/8916 firmware (venus-1.8, wcnss) without keeping unrelated 150MB+ SoC blobs
+    apk info | grep -E "linux-postmarketos|firmware-qcom|openssh|iw|v4l-utils" || true
+    # Fetch only relevant MSM8917/8916 firmware (venus-1.8, a300) cleanly
     if apk add --no-cache linux-firmware-qcom; then
       mkdir -p /tmp/keep-fw
-      for pat in venus-1.8 msm8916 msm8917 wcnss a300; do
+      for pat in venus-1.8 msm8917 a300; do
         find /lib/firmware /usr/lib/firmware -iname "*${pat}*" -exec cp -a --parents {} /tmp/keep-fw/ \; 2>/dev/null || true
       done
       apk del linux-firmware-qcom
@@ -60,6 +60,11 @@ pmbootstrap --details-to-stdout -y chroot --suffix=rootfs_qcom-msm89x7 \
         cp -a /tmp/keep-fw/* / 2>/dev/null || true
       fi
       rm -rf /tmp/keep-fw
+    fi
+    # Symlink venus firmware at top-level /usr/lib/firmware where mainline qcom-venus requests venus.mdt/mbn
+    if [ -d /usr/lib/firmware/qcom/venus-1.8 ]; then
+      ln -sf qcom/venus-1.8/venus.mbn.zst /usr/lib/firmware/venus.mbn.zst
+      ln -sf qcom/venus-1.8/venus.mdt.zst /usr/lib/firmware/venus.mdt.zst
     fi
     ls -la /lib/firmware/qcom /usr/lib/firmware/qcom 2>/dev/null | head -n 30 || true
   '
@@ -322,14 +327,59 @@ sudo chmod 0755 "$ROOTFS_STAGE/init"
 sudo chroot "$ROOTFS_STAGE" /bin/sh -n /init
 sudo chroot "$ROOTFS_STAGE" /bin/sh -n /usr/bin/ramboot-usb-net
 
-# Strip host-emulation QEMU binary, massive udev hwdb (>22MB), unused filesystems & docs to shrink ramdisk safely <24MB
-sudo rm -f "$ROOTFS_STAGE"/usr/bin/qemu-* "$ROOTFS_STAGE"/bin/qemu-* "$ROOTFS_STAGE/usr/bin/eapol_test" 2>/dev/null || true
-sudo rm -rf "$ROOTFS_STAGE/etc/udev/hwdb.bin" "$ROOTFS_STAGE/usr/lib/udev/hwdb.d" \
+# Strip QEMU, udev/hwdb, systemd libs, unused v4l2-utils tools & non-riva kernel modules so ramdisk stays < 18 MiB (0x83600000 + rsize < 0x84A00000)
+sudo rm -f "$ROOTFS_STAGE"/usr/bin/qemu-* "$ROOTFS_STAGE"/bin/qemu-* \
+  "$ROOTFS_STAGE"/usr/bin/eapol_test "$ROOTFS_STAGE"/usr/bin/edid-decode \
+  "$ROOTFS_STAGE"/usr/bin/rds-ctl "$ROOTFS_STAGE"/usr/bin/cec-* \
+  "$ROOTFS_STAGE"/usr/bin/dvb* "$ROOTFS_STAGE"/usr/bin/ir-* \
+  "$ROOTFS_STAGE"/usr/bin/ivtv* "$ROOTFS_STAGE"/usr/bin/media-ctl \
+  "$ROOTFS_STAGE"/usr/bin/cx18-ctl "$ROOTFS_STAGE"/usr/bin/decode_tm6000 \
+  "$ROOTFS_STAGE"/usr/bin/udevadm "$ROOTFS_STAGE"/usr/bin/systemd* 2>/dev/null || true
+sudo rm -rf "$ROOTFS_STAGE/etc/udev/hwdb.bin" "$ROOTFS_STAGE/usr/lib/udev" \
+  "$ROOTFS_STAGE/usr/lib/systemd" "$ROOTFS_STAGE"/usr/lib/libsystemd* \
   "$ROOTFS_STAGE/usr/share/man" "$ROOTFS_STAGE/usr/share/doc" "$ROOTFS_STAGE/usr/share/info" \
-  "$ROOTFS_STAGE/usr/lib/firmware/qcom/apq8016" \
-  "$ROOTFS_STAGE"/usr/lib/modules/*/kernel/fs/xfs \
-  "$ROOTFS_STAGE"/usr/lib/modules/*/kernel/fs/btrfs \
-  "$ROOTFS_STAGE"/usr/lib/modules/*/kernel/fs/smb 2>/dev/null || true
+  "$ROOTFS_STAGE/usr/lib/firmware/qcom/apq8016" 2>/dev/null || true
+
+# Prune unrelated SoC/PC kernel modules while preserving exact transitive modules.dep closure for riva + USB NCM + camera + display
+sudo python3 - "$ROOTFS_STAGE" << 'MODPRUNEEOF'
+import os, sys
+root = sys.argv[1]
+mod_base = None
+for cand in (os.path.join(root, "usr", "lib", "modules"), os.path.join(root, "lib", "modules")):
+    if os.path.isdir(cand):
+        for d in os.listdir(cand):
+            if os.path.isfile(os.path.join(cand, d, "modules.dep")):
+                mod_base = os.path.join(cand, d)
+                break
+    if mod_base:
+        break
+assert mod_base, "modules.dep not found"
+dep_map = {}
+with open(os.path.join(mod_base, "modules.dep"), encoding="utf-8") as f:
+    for line in f:
+        if ":" in line:
+            m, deps = line.split(":", 1)
+            dep_map[m.strip()] = [x.strip() for x in deps.split() if x.strip()]
+seeds = ("usb_f_ncm", "usb_f_rndis", "libcomposite", "u_ether", "wcn36xx", "qcom_wcnss_pil", "wcnss_ctrl", "qcom-camss", "venus-", "msm.ko", "panel-xiaomi-riva")
+kept = set()
+stack = [m for m in dep_map if any(s in m for s in seeds)]
+while stack:
+    cur = stack.pop()
+    if cur not in kept:
+        kept.add(cur)
+        stack.extend(dep_map.get(cur, []))
+removed = 0
+kdir = os.path.join(mod_base, "kernel")
+for dirpath, _, filenames in os.walk(kdir):
+    for fn in filenames:
+        if fn.endswith((".ko", ".ko.zst", ".ko.gz", ".ko.xz")):
+            full = os.path.join(dirpath, fn)
+            rel = os.path.relpath(full, mod_base).replace("\\", "/")
+            if rel not in kept:
+                os.remove(full)
+                removed += 1
+print(f"Kernel modules pruned: kept {len(kept)}, removed {removed}")
+MODPRUNEEOF
 
 UNCOMPRESSED_ROOTFS_KB=$(sudo du -sk "$ROOTFS_STAGE" | awk '{print $1}')
 echo "Uncompressed Alpine rootfs size: ${UNCOMPRESSED_ROOTFS_KB} KiB"
@@ -369,10 +419,10 @@ with open(r_path, "rb") as f:
 
 page_size = 2048
 base = 0x80000000
-k_addr = base + 0x00200000  # 2 MiB-aligned for ARM64 Image (text_offset=0x0); ends ~0x81BB0000
-r_addr = base + 0x02000000  # 32 MiB offset; stays safely below qseecom@84a00000
+k_addr = base + 0x00200000  # 2 MiB-aligned for ARM64 Image (text_offset=0x0)
+t_addr = base + 0x03400000  # Matches lk2nd/msm8952 ABOOT_FORCE_TAGS_ADDR (52 MiB)
+r_addr = base + 0x03600000  # Matches lk2nd/msm8952 ABOOT_FORCE_RAMDISK_ADDR (54 MiB); must end < 0x84A00000
 s_addr = 0x00000000
-t_addr = base + 0x01E00000  # 30 MiB offset; cleanly after kernel & before ramdisk (avoids 0x80000100 DTB overwrite!)
 
 cmd_bytes = cmdline.encode("ascii")
 if len(cmd_bytes) > 512 + 1024 - 1:
@@ -443,11 +493,11 @@ print(f"Cmdline            : {cmdline}")
 print(f"Uncompressed Root  : {rootfs_kb} KiB ({rootfs_kb/1024:.2f} MiB)")
 assert magic == "ANDROID!", "Invalid magic!"
 assert hdr_ver == 0 and pg_sz == 2048, "Header mismatch!"
-assert k_addr == 0x80200000 and t_addr == 0x81E00000 and r_addr == 0x82000000, "Address mismatch!"
+assert k_addr == 0x80200000 and t_addr == 0x83400000 and r_addr == 0x83600000, "Address mismatch!"
 assert (k_addr & 0x1FFFFF) == 0, "ARM64 kernel_addr (text_offset=0) must be 2 MiB aligned!"
 assert k_addr + uncomp_k < t_addr, "Uncompressed kernel overlaps tags_addr (DTB)!"
 assert t_addr + os.path.getsize(dtb_path) + 0x40000 < r_addr, "tags_addr DTB overlaps ramdisk!"
-assert r_addr + r_size < 0x84A00000, "Ramdisk overlaps qseecom_mem (0x84A00000)!"
+assert r_addr + r_size < 0x84A00000, "Ramdisk exceeds 20 MiB safe window before qseecom@84A00000!"
 assert total_bytes < 0x1ff00000, "Exceeds fastboot max-download-size!"
 print("HEADER_ASSERTIONS  : PASS")
 PYEOF

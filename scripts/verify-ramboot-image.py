@@ -234,7 +234,7 @@ def main():
     cmdline = data[64:576].split(b"\x00", 1)[0].decode("utf-8", "replace")
     id_bytes = data[576:608]
     assert magic == b"ANDROID!" and hdr_ver == 0 and pgsize == 2048
-    assert (kaddr, tags, raddr) == (0x80200000, 0x81E00000, 0x82000000), f"Unexpected addrs {(hex(kaddr), hex(tags), hex(raddr))}"
+    assert (kaddr, tags, raddr) == (0x80200000, 0x83400000, 0x83600000), f"Unexpected addrs {(hex(kaddr), hex(tags), hex(raddr))}"
     assert len(data) < 0x1FF00000
 
     align = lambda n: ((n + pgsize - 1) // pgsize) * pgsize
@@ -256,7 +256,7 @@ def main():
     assert (kaddr & 0x1FFFFF) == (text_off & 0x1FFFFF), f"ARM64 2MiB alignment mismatch: kaddr={hex(kaddr)} text_offset={hex(text_off)}"
     assert kaddr + img_size < tags, "Uncompressed kernel overlaps tags_addr (DTB)!"
     assert tags + dtb_len + 0x40000 < raddr, "DTB at tags_addr overlaps ramdisk!"
-    assert raddr + rsize < 0x84A00000, "Ramdisk overlaps qseecom@84a00000!"
+    assert raddr + rsize < 0x84A00000 and (0x83600000 + rsize) < 0x84A00000, "Ramdisk exceeds safe <20 MiB window before qseecom@84a00000!"
 
     ikcfg = extract_ikconfig(k_uncomp)
     assert ikcfg is not None, "IKCONFIG missing"
