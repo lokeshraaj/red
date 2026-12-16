@@ -20,6 +20,7 @@ sudo apt-get install -y --no-install-recommends \
   device-tree-compiler \
   gcc-aarch64-linux-gnu \
   g++-aarch64-linux-gnu \
+  libc6-dev-arm64-cross \
   binutils-aarch64-linux-gnu \
   bc \
   bison \

@@ -18,14 +18,14 @@ jobs:
       - name: Install ARM64 static cross-compiler
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu file
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross binutils-aarch64-linux-gnu file
 
       - name: Cross-compile static aarch64 binaries
         run: |
           make all
           file out/scrcpy_h264_bridge
           file out/scrcpy_h264_bridge | grep -q "ARM aarch64"
-          readelf -h out/scrcpy_h264_bridge | grep -q "AArch64"
+          aarch64-linux-gnu-readelf -h out/scrcpy_h264_bridge | grep -q "AArch64"
           cat out/scrcpy_h264_bridge.sha256
 
       - name: Upload ARM64 artifact bundle
