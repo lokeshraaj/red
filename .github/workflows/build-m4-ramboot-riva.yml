@@ -44,7 +44,10 @@ jobs:
 
       - name: Stage artifact bundle
         run: |
+          KREL="$(tr -d '\r\n' < out/m4-kernel/kernel.release)"
+          sudo depmod -b out/m4-kernel/usr "$KREL"
           mkdir -p out/m4-artifact
+          tar -C out/m4-kernel -czf out/m4-artifact/m4-kernel-full.tar.gz boot kernel.release kernel.config usr/lib/modules
           cp out/ramboot-riva-m4/alpine-ramboot-m4.img \
              out/ramboot-riva-m4/m4-ramboot-verification-report.txt \
              out/ramboot-riva-m4/SHA256SUMS \
